@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRELLIS2 Portal</title>
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #0f1115; color: #e6e8ee; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  header { padding: 10px 18px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #23262e; flex-shrink: 0; }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #1c2733; color: #7fb8ff; }
+  .pill.ok { background: #16281c; color: #7fd99a; }
+  .pill.busy { background: #2c2718; color: #e6c060; }
+  .pill.err { background: #33201c; color: #ff9f7f; }
+  main { flex: 1; display: flex; min-height: 0; }
+  aside { width: 250px; border-right: 1px solid #23262e; overflow-y: auto; padding: 10px; flex-shrink: 0; }
+  aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: #8b93a3; margin: 6px 6px 10px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { position: relative; border: 1px solid #23262e; border-radius: 10px; overflow: hidden; cursor: pointer; background: #16181e; transition: border-color .15s; }
+  .card:hover { border-color: #3a4a63; }
+  .card.active { border-color: #7fb8ff; }
+  .card img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #0c0d11; display: block; }
+  .card .name { font-size: 11px; padding: 5px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #2a2e37; }
+  .card .dot.has { background: #7fd99a; box-shadow: 0 0 6px #7fd99a; }
+  section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .stage { flex: 1; position: relative; min-height: 0; }
+  model-viewer { width: 100%; height: 100%; background: radial-gradient(circle at 50% 38%, #1b1f27, #0f1115); }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; pointer-events: none; padding: 20px; }
+  .overlay.hidden { display: none; }
+  .overlay .big { font-size: 18px; font-weight: 600; }
+  .overlay .sub { color: #8b93a3; font-size: 13px; max-width: 460px; line-height: 1.6; }
+  .spinner { width: 30px; height: 30px; border: 3px solid #2a2e37; border-top-color: #7fb8ff; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-top: 1px solid #23262e; font-size: 13px; flex-shrink: 0; }
+  button { font: inherit; font-size: 13px; padding: 7px 16px; border-radius: 8px; border: 1px solid #2c78d6; background: #1d4e86; color: #eaf3ff; cursor: pointer; }
+  button:hover { background: #235aa0; }
+  button:disabled { opacity: .5; cursor: default; }
+  a.dl { margin-left: auto; color: #7fb8ff; text-decoration: none; }
+  .params { display: flex; gap: 6px; align-items: center; color: #8b93a3; }
+  .params input { width: 52px; background: #14161c; border: 1px solid #2c313c; color: #e6e8ee; border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12px; }
+  button.ghost { background: transparent; border-color: #2c313c; color: #b9c0cc; }
+  button.ghost:hover { background: #1a1d24; }
+  body.dragover .stage { outline: 3px dashed #7fb8ff; outline-offset: -10px; }
+  #dropHint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: #1d4e86; color: #eaf3ff; font-size: 13px; padding: 6px 14px; border-radius: 999px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  body.dragover #dropHint { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TRELLIS2 Portal</h1>
+  <span class="pill" id="sel">no asset selected</span>
+  <span class="pill" id="health" style="margin-left:auto">checking…</span>
+</header>
+<main>
+  <aside>
+    <h2>Inputs · <span id="count">…</span></h2>
+    <div class="grid" id="grid"></div>
+  </aside>
+  <section>
+    <div class="stage">
+      <model-viewer id="mv" camera-controls auto-rotate shadow-intensity="1" exposure="1" interaction-prompt="none"></model-viewer>
+      <div id="dropHint">Drop image → generate 3D · drop .glb → preview</div>
+      <div class="overlay" id="overlay">
+        <div class="big" id="ov-title">Pick an input, or drop your own image</div>
+        <div class="sub" id="ov-sub">Click a thumbnail then Generate 3D — or drag any image anywhere to generate a fresh model. A green dot means the model already exists (click to preview instantly). Drop a .glb to preview it directly.</div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button id="gen" disabled>Generate 3D</button>
+      <button class="ghost" id="browse">Upload image…</button>
+      <input id="file" type="file" accept="image/*,.glb,.gltf" style="display:none">
+      <div class="params">
+        seed <input id="seed" type="number" value="0">
+        steps <input id="steps" type="number" value="25">
+      </div>
+      <a class="dl" id="dl" href="#" download style="display:none">⬇ Download GLB</a>
+    </div>
+  </section>
+</main>
+<script>
+const mv = document.getElementById('mv');
+const grid = document.getElementById('grid');
+const overlay = document.getElementById('overlay');
+const ovTitle = document.getElementById('ov-title');
+const ovSub = document.getElementById('ov-sub');
+const genBtn = document.getElementById('gen');
+const selPill = document.getElementById('sel');
+const healthPill = document.getElementById('health');
+const dl = document.getElementById('dl');
+let selected = null;
+
+function setOverlay(mode, title, sub) {
+  overlay.classList.toggle('hidden', mode === 'hidden');
+  ovTitle.innerHTML = mode === 'loading' ? '<div class="spinner"></div>' : (title || '');
+  ovSub.textContent = sub || '';
+}
+function showModel(url, name) {
+  mv.src = url + '?' + Date.now();
+  setOverlay('hidden');
+  dl.href = url; dl.download = name; dl.style.display = 'inline';
+}
+function mkCard(a) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.dataset.name = a.name;
+  card.innerHTML = `<div class="dot ${a.has_model ? 'has' : ''}"></div>
+    <img src="/api/thumb/${a.name}" loading="lazy" alt="${a.name}">
+    <div class="name">${a.name}</div>`;
+  card.onclick = () => select(a);
+  return card;
+}
+async function load() {
+  const { assets } = await (await fetch('/api/assets')).json();
+  document.getElementById('count').textContent = assets.length;
+  grid.innerHTML = '';
+  assets.forEach(a => grid.appendChild(mkCard(a)));
+}
+function select(a) {
+  selected = a;
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', c.dataset.name === a.name));
+  selPill.textContent = a.name;
+  genBtn.disabled = false;
+  genBtn.textContent = a.has_model ? 'Re-generate 3D' : 'Generate 3D';
+  if (a.has_model) {
+    showModel(`/assets/${a.name}.glb`, `${a.name}.glb`);
+  } else {
+    dl.style.display = 'none';
+    setOverlay('info', a.name, 'No model yet — click Generate 3D to create one (~30s on the GPU).');
+  }
+}
+genBtn.onclick = async () => {
+  if (!selected) return;
+  genBtn.disabled = true;
+  const prev = genBtn.textContent;
+  genBtn.textContent = 'Generating…';
+  dl.style.display = 'none';
+  setOverlay('loading');
+  ovSub.textContent = `Generating 3D for “${selected.name}”…`;
+  try {
+    const r = await fetch('/api/generate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: selected.name,
+        seed: +document.getElementById('seed').value,
+        steps: +document.getElementById('steps').value,
+      }),
+    });
+    const d = await r.json();
+    if (d.ok) {
+      showModel(d.model, `${selected.name}.glb`);
+      selected.has_model = true;
+      load().then(() => select(selected));
+    } else {
+      setOverlay('info', '⚠ Generation failed', d.message);
+    }
+  } catch (e) {
+    setOverlay('info', '⚠ Request error', String(e));
+  } finally {
+    genBtn.disabled = false;
+    genBtn.textContent = prev;
+  }
+};
+// ---- drag-drop + upload → generate a new 3D from an arbitrary image ----
+async function generateFromImage(file) {
+  genBtn.disabled = true;
+  dl.style.display = 'none';
+  setOverlay('loading');
+  ovSub.textContent = `Uploading “${file.name}” and generating 3D…`;
+  const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+  try {
+    const r = await fetch('/api/generate_upload', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: file.name, image_b64: b64,
+        seed: +document.getElementById('seed').value, steps: +document.getElementById('steps').value }),
+    });
+    const d = await r.json();
+    if (d.ok) {
+      showModel(d.model, `${d.name}.glb`);
+      selPill.textContent = d.name + ' (uploaded)';
+      await load();
+    } else {
+      setOverlay('info', '⚠ Generation failed', d.message);
+    }
+  } catch (e) {
+    setOverlay('info', '⚠ Request error', String(e));
+  } finally { genBtn.disabled = false; }
+}
+function handleFile(file) {
+  if (!file) return;
+  if (/\.(glb|gltf)$/i.test(file.name)) {          // preview a 3D file directly
+    showModel(URL.createObjectURL(file), file.name);
+    selPill.textContent = file.name;
+  } else if (file.type.startsWith('image/')) {     // generate from an image
+    generateFromImage(file);
+  } else {
+    setOverlay('info', '⚠ Unsupported file', 'Drop an image (png/jpg) to generate, or a .glb to preview.');
+  }
+}
+document.getElementById('browse').onclick = () => document.getElementById('file').click();
+document.getElementById('file').onchange = e => handleFile(e.target.files[0]);
+document.body.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragover'); });
+document.body.addEventListener('dragleave', e => { if (e.relatedTarget === null) document.body.classList.remove('dragover'); });
+document.body.addEventListener('drop', e => {
+  e.preventDefault(); document.body.classList.remove('dragover');
+  handleFile(e.dataTransfer.files[0]);
+});
+
+async function pollHealth() {
+  try {
+    const h = await (await fetch('/api/health')).json();
+    if (h.status === 'unreachable') { healthPill.className = 'pill err'; healthPill.textContent = 'endpoint unreachable'; }
+    else if (!h.nim_ready) { healthPill.className = 'pill busy'; healthPill.textContent = 'model loading…'; }
+    else if (h.busy) { healthPill.className = 'pill busy'; healthPill.textContent = 'GPU busy'; }
+    else { healthPill.className = 'pill ok'; healthPill.textContent = 'GPU ready'; }
+  } catch { healthPill.className = 'pill err'; healthPill.textContent = 'server down'; }
+}
+load();
+pollHealth();
+setInterval(pollHealth, 5000);
+</script>
+</body>
+</html>
